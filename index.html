@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Второй Пилот — конфигурация</title>
+<style>
+  :root { --accent: #4d6bfe; --line: #e5e5e5; --dim: #6b7280; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px;
+    font: 15px/1.55 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #0d0d0d; background: #fff;
+    max-width: 820px; margin-inline: auto;
+  }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  .sub { color: var(--dim); font-size: 13.5px; margin: 0 0 28px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 14px;
+  }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .stat {
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #eef2ff; color: var(--accent);
+    padding: 2px 9px; border-radius: 6px;
+  }
+  button {
+    border: 0; border-radius: 8px; padding: 8px 15px;
+    background: var(--accent); color: #fff;
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  button.ghost { background: none; border: 1px solid var(--line); color: #0d0d0d; }
+  button:disabled { opacity: .5; cursor: default; }
+  pre {
+    background: #f7f7f8; border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px; overflow: auto; max-height: 320px;
+    font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 11px; font: inherit;
+  }
+  .ok { color: #16794a; }
+  .err { color: #b4232f; }
+</style>
+</head>
+<body>
+
+<h1>Второй Пилот — конфигурация</h1>
+<p class="sub">Промпт и навыки в одном файле. Расширение забирает <code>config.json</code> по этому адресу и подставляет в работу.</p>
+
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <div>
+      <div style="font-weight: 600;">config.json</div>
+      <div class="sub" style="margin: 2px 0 0;">Обновлён <span id="stamp">—</span></div>
+    </div>
+    <div class="row">
+      <span class="stat" id="ver">v—</span>
+      <span class="stat" id="cnt">0 навыков</span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <label for="url">Адрес конфигурации в расширении</label>
+  <input type="text" id="url" readonly>
+  <div class="row" style="margin-top: 10px;">
+    <button id="copy">Скопировать адрес</button>
+    <button class="ghost" id="raw">Открыть config.json</button>
+    <span id="note" class="sub" style="margin: 0;"></span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+    <div style="font-weight: 600;">Проверка</div>
+    <div class="row">
+      <button class="ghost" id="test">Проверить config.json</button>
+    </div>
+  </div>
+  <div id="result" class="sub" style="margin: 0;">Нажмите «Проверить» — страница запросит файл и покажет, что в нём.</div>
+  <pre id="dump" style="display: none;"></pre>
+</div>
+
+<script>
+  const BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+  const CONFIG_URL = BASE + 'config.json';
+
+  document.getElementById('url').value = CONFIG_URL;
+  document.getElementById('stamp').textContent = new Date(document.lastModified).toLocaleString('ru-RU');
+
+  document.getElementById('copy').addEventListener('click', async () => {
+    const note = document.getElementById('note');
+    try {
+      await navigator.clipboard.writeText(CONFIG_URL);
+      note.textContent = 'Скопировано';
+      setTimeout(() => { note.textContent = ''; }, 1800);
+    } catch (e) {
+      note.textContent = 'Не удалось скопировать — выделите вручную';
+    }
+  });
+
+  document.getElementById('raw').addEventListener('click', () => window.open(CONFIG_URL, '_blank'));
+
+  document.getElementById('test').addEventListener('click', async () => {
+    const out = document.getElementById('result');
+    const dump = document.getElementById('dump');
+    out.textContent = 'Загружаю…';
+    out.className = 'sub';
+    dump.style.display = 'none';
+    try {
+      const res = await fetch(CONFIG_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+
+      const skills = Array.isArray(data.skills) ? data.skills : [];
+      document.getElementById('ver').textContent = 'v' + (data.version || '—');
+      document.getElementById('cnt').textContent = skills.length + ' навыков';
+
+      out.className = 'sub ok';
+      out.innerHTML =
+        'Файл читается. Версия: <b>' + (data.version || '—') + '</b>, ' +
+        'системный промпт: <b>' + ((data.systemPrompt || '').length) + '</b> знаков, ' +
+        'навыков: <b>' + skills.length + '</b>' +
+        (skills.length ? ' (' + skills.map(s => s.name).slice(0, 4).join(', ') + (skills.length > 4 ? '…' : '') + ')' : '');
+
+      dump.textContent = JSON.stringify({
+        version: data.version,
+        systemPromptLength: (data.systemPrompt || '').length,
+        skills: skills.map(s => ({ name: s.name, usage: s.usage || '', length: (s.content || '').length }))
+      }, null, 2);
+      dump.style.display = 'block';
+    } catch (e) {
+      out.className = 'sub err';
+      out.textContent = 'Не удалось прочитать: ' + e.message;
+    }
+  });
+</script>
+</body>
+</html>
